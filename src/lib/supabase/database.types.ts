@@ -1,0 +1,293 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  public: {
+    Tables: {
+      companies: {
+        Row: {
+          address: string | null
+          banner_url: string | null
+          business_type: string | null
+          created_at: string
+          id: string
+          logo_url: string | null
+          name: string
+          primary_color: string
+          secondary_color: string
+          slug: string
+          whatsapp: string | null
+        }
+        Insert: {
+          address?: string | null
+          banner_url?: string | null
+          business_type?: string | null
+          created_at?: string
+          id?: string
+          logo_url?: string | null
+          name: string
+          primary_color?: string
+          secondary_color?: string
+          slug: string
+          whatsapp?: string | null
+        }
+        Update: {
+          address?: string | null
+          banner_url?: string | null
+          business_type?: string | null
+          created_at?: string
+          id?: string
+          logo_url?: string | null
+          name?: string
+          primary_color?: string
+          secondary_color?: string
+          slug?: string
+          whatsapp?: string | null
+        }
+        Relationships: []
+      }
+      users: {
+        Row: {
+          company_id: string
+          created_at: string
+          email: string
+          id: string
+          name: string
+          role: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          email: string
+          id: string
+          name: string
+          role?: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          email?: string
+          id?: string
+          name?: string
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "users_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      services: {
+        Row: {
+          company_id: string
+          color: string | null
+          created_at: string
+          duration: number
+          id: string
+          name: string
+          price: number
+        }
+        Insert: {
+          company_id: string
+          color?: string | null
+          created_at?: string
+          duration: number
+          id?: string
+          name: string
+          price: number
+        }
+        Update: {
+          company_id?: string
+          color?: string | null
+          created_at?: string
+          duration?: number
+          id?: string
+          name?: string
+          price?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "services_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      bookings: {
+        Row: {
+          booking_date: string
+          booking_time: string
+          company_id: string
+          created_at: string
+          customer_name: string
+          customer_phone: string
+          id: string
+          service_id: string
+          staff_id: string | null
+          status: string
+        }
+        Insert: {
+          booking_date: string
+          booking_time: string
+          company_id: string
+          created_at?: string
+          customer_name: string
+          customer_phone: string
+          id?: string
+          service_id: string
+          staff_id?: string | null
+          status?: string
+        }
+        Update: {
+          booking_date?: string
+          booking_time?: string
+          company_id?: string
+          created_at?: string
+          customer_name?: string
+          customer_phone?: string
+          id?: string
+          service_id?: string
+          staff_id?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bookings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bookings_service_id_fkey"
+            columns: ["service_id"]
+            isOneToOne: false
+            referencedRelation: "services"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      customers: {
+        Row: {
+          company_id: string
+          created_at: string
+          email: string | null
+          id: string
+          name: string
+          phone: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          email?: string | null
+          id?: string
+          name: string
+          phone: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          email?: string | null
+          id?: string
+          name?: string
+          phone?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customers_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      staff: {
+        Row: {
+          avatar_url: string | null
+          bio: string | null
+          company_id: string
+          created_at: string
+          id: string
+          name: string
+          rating: number
+          role: string
+          specialty: string | null
+          work_end: string
+          work_start: string
+        }
+        Insert: {
+          avatar_url?: string | null
+          bio?: string | null
+          company_id: string
+          created_at?: string
+          id?: string
+          name: string
+          rating?: number
+          role: string
+          specialty?: string | null
+          work_end?: string
+          work_start?: string
+        }
+        Update: {
+          avatar_url?: string | null
+          bio?: string | null
+          company_id?: string
+          created_at?: string
+          id?: string
+          name?: string
+          rating?: number
+          role?: string
+          specialty?: string | null
+          work_end?: string
+          work_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+    }
+    Views: Record<string, never>
+    Functions: {
+      get_public_booking_page: {
+        Args: {
+          company_slug: string
+          selected_date: string
+        }
+        Returns: Json
+      }
+      create_public_booking: {
+        Args: {
+          company_slug: string
+          selected_service_id: string
+          selected_staff_id: string
+          customer_name: string
+          customer_phone: string
+          customer_email: string
+          selected_date: string
+          selected_time: string
+        }
+        Returns: Json
+      }
+    }
+    Enums: Record<string, never>
+    CompositeTypes: Record<string, never>
+  }
+}

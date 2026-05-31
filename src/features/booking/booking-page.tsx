@@ -1,0 +1,592 @@
+"use client"
+
+import * as React from "react"
+import Image from "next/image"
+import { motion } from "framer-motion"
+import {
+  BadgeCheck,
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  Loader2,
+  MapPin,
+  MessageCircle,
+  RefreshCw,
+  Sparkles,
+  Star,
+  UserRound
+} from "lucide-react"
+
+import { createPublicBookingAction, type PublicBookingResult } from "@/app/[slug]/actions"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Calendar } from "@/components/ui/calendar"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { createSupabaseBrowserClient } from "@/lib/supabase/client"
+import { cn } from "@/lib/utils"
+
+export type PublicBookingData = {
+  company: {
+    id: string
+    name: string
+    slug: string
+    whatsapp: string | null
+    address: string | null
+    business_type: string | null
+    logo_url: string | null
+    banner_url: string | null
+    primary_color: string
+    secondary_color: string
+  }
+  services: PublicService[]
+  staff: PublicStaff[]
+  blocked_slots: BlockedSlot[]
+}
+
+type PublicService = {
+  id: string
+  name: string
+  duration: number
+  price: number
+  color: string | null
+}
+
+type PublicStaff = {
+  id: string
+  name: string
+  role: string
+  avatar_url: string | null
+  specialty: string | null
+  bio: string | null
+  rating: number
+  work_start: string
+  work_end: string
+  bookings_today: number
+}
+
+type BlockedSlot = {
+  service_id: string
+  staff_id: string | null
+  booking_time: string
+  duration: number
+}
+
+type PublicBookingPageProps = {
+  slug: string
+  initialData: PublicBookingData
+}
+
+const timeSlots = [
+  "08:00",
+  "08:30",
+  "09:00",
+  "09:30",
+  "10:00",
+  "10:30",
+  "11:00",
+  "11:30",
+  "12:00",
+  "13:00",
+  "13:30",
+  "14:00",
+  "14:30",
+  "15:00",
+  "15:30",
+  "16:00",
+  "16:30",
+  "17:00",
+  "17:30",
+  "18:00"
+]
+
+const shortDateFormatter = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric"
+})
+
+const longDateFormatter = new Intl.DateTimeFormat("pt-BR", {
+  weekday: "long",
+  day: "2-digit",
+  month: "long"
+})
+
+function toIsoDate(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+function todayAtStart() {
+  const date = new Date()
+  date.setHours(0, 0, 0, 0)
+  return date
+}
+
+function currency(value: number) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value)
+}
+
+function minutesFromTime(time: string) {
+  const [hours, minutes] = time.split(":").map(Number)
+  return hours * 60 + minutes
+}
+
+function overlaps(start: number, duration: number, blockedStart: number, blockedDuration: number) {
+  return start < blockedStart + blockedDuration && start + duration > blockedStart
+}
+
+function buildWhatsAppUrl(booking: NonNullable<PublicBookingResult["booking"]>, customerPhone: string) {
+  const rawTarget = booking.company_whatsapp || customerPhone
+  const target = rawTarget.replace(/\D/g, "")
+  const message = `Olá! Reserva confirmada em ${booking.company_name}: ${booking.service_name} com ${booking.staff_name}, ${booking.booking_date} às ${booking.booking_time}.`
+
+  return `https://wa.me/${target}?text=${encodeURIComponent(message)}`
+}
+
+export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps) {
+  const supabase = createSupabaseBrowserClient()
+  const [data, setData] = React.useState(initialData)
+  const [selectedServiceId, setSelectedServiceId] = React.useState(initialData.services[0]?.id ?? "")
+  const [selectedStaffId, setSelectedStaffId] = React.useState(initialData.staff[0]?.id ?? "")
+  const [selectedDate, setSelectedDate] = React.useState(() => todayAtStart())
+  const [month, setMonth] = React.useState(() => todayAtStart())
+  const [selectedTime, setSelectedTime] = React.useState("")
+  const [customerName, setCustomerName] = React.useState("")
+  const [customerPhone, setCustomerPhone] = React.useState("")
+  const [customerEmail, setCustomerEmail] = React.useState("")
+  const [error, setError] = React.useState<string | null>(null)
+  const [isLoadingTimes, setIsLoadingTimes] = React.useState(false)
+  const [isSubmitting, setIsSubmitting] = React.useState(false)
+  const [success, setSuccess] = React.useState<PublicBookingResult["booking"] | null>(null)
+
+  const selectedService = data.services.find((service) => service.id === selectedServiceId) ?? data.services[0]
+  const selectedStaff = data.staff.find((staff) => staff.id === selectedStaffId) ?? data.staff[0]
+  const primaryColor = data.company.primary_color || "#2563EB"
+  const secondaryColor = data.company.secondary_color || "#EFF6FF"
+
+  const availableTimes = React.useMemo(() => {
+    if (!selectedService || !selectedStaff) return []
+
+    const workStart = minutesFromTime(selectedStaff.work_start)
+    const workEnd = minutesFromTime(selectedStaff.work_end)
+
+    return timeSlots.filter((time) => {
+      const start = minutesFromTime(time)
+      const end = start + selectedService.duration
+
+      if (start < workStart || end > workEnd) return false
+
+      return !data.blocked_slots.some((slot) => {
+        if (slot.staff_id !== selectedStaff.id) return false
+        return overlaps(start, selectedService.duration, minutesFromTime(slot.booking_time), slot.duration)
+      })
+    })
+  }, [data.blocked_slots, selectedService, selectedStaff])
+
+  const effectiveSelectedTime = selectedTime && availableTimes.includes(selectedTime) ? selectedTime : availableTimes[0] ?? ""
+
+  async function loadAvailability(date: Date) {
+    setIsLoadingTimes(true)
+    setError(null)
+
+    const { data: nextData, error: requestError } = await supabase.rpc("get_public_booking_page", {
+      company_slug: slug,
+      selected_date: toIsoDate(date)
+    })
+
+    if (requestError || !nextData) {
+      setError("Não foi possível carregar os horários disponíveis.")
+    } else {
+      setData(nextData as PublicBookingData)
+    }
+
+    setIsLoadingTimes(false)
+  }
+
+  function handleDateSelect(date: Date) {
+    const cleanDate = new Date(date)
+    cleanDate.setHours(0, 0, 0, 0)
+    setSelectedDate(cleanDate)
+    void loadAvailability(cleanDate)
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError(null)
+
+    if (!selectedService) {
+      setError("Esta empresa ainda não possui serviços disponíveis.")
+      return
+    }
+
+    if (!selectedStaff) {
+      setError("Selecione um profissional.")
+      return
+    }
+
+    if (!effectiveSelectedTime) {
+      setError("Selecione um horário disponível.")
+      return
+    }
+
+    setIsSubmitting(true)
+
+    const result = await createPublicBookingAction({
+      slug,
+      serviceId: selectedService.id,
+      staffId: selectedStaff.id,
+      customerName,
+      customerPhone,
+      customerEmail,
+      date: toIsoDate(selectedDate),
+      time: effectiveSelectedTime
+    })
+
+    if (result.error) {
+      setError(result.error)
+      await loadAvailability(selectedDate)
+    } else if (result.booking) {
+      setSuccess(result.booking)
+      await loadAvailability(selectedDate)
+    }
+
+    setIsSubmitting(false)
+  }
+
+  if (success) {
+    const whatsappUrl = buildWhatsAppUrl(success, customerPhone)
+
+    return (
+      <main className="min-h-screen bg-background" style={{ "--brand": primaryColor, "--brand-soft": secondaryColor } as React.CSSProperties}>
+        <section className="page-shell flex min-h-screen items-center justify-center py-8">
+          <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-xl">
+            <Card className="overflow-hidden border-[color:var(--brand)]/20 shadow-premium">
+              <CardContent className="p-7 text-center sm:p-9">
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-white" style={{ backgroundColor: primaryColor }}>
+                  <CheckCircle2 className="h-8 w-8" />
+                </div>
+                <Badge className="mt-6 border-0 text-white" style={{ backgroundColor: primaryColor }}>Reserva confirmada</Badge>
+                <h1 className="mt-4 text-3xl font-semibold tracking-tight text-foreground">Tudo certo.</h1>
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                  Sua reserva em {success.company_name} foi registrada com sucesso.
+                </p>
+
+                <div className="mt-6 rounded-2xl border border-border bg-muted/30 p-4 text-left">
+                  <div className="text-sm font-medium text-foreground">{success.service_name}</div>
+                  <div className="mt-2 text-sm text-muted-foreground">
+                    Com {success.staff_name} · {success.booking_date} às {success.booking_time}
+                  </div>
+                </div>
+
+                <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                  <Button asChild size="lg" style={{ backgroundColor: primaryColor }}>
+                    <a href={whatsappUrl} target="_blank" rel="noreferrer">
+                      <MessageCircle className="h-4 w-4" />
+                      Abrir WhatsApp
+                    </a>
+                  </Button>
+                  <Button type="button" variant="outline" size="lg" onClick={() => setSuccess(null)}>
+                    Fazer outra reserva
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        </section>
+      </main>
+    )
+  }
+
+  return (
+    <main className="min-h-screen bg-background" style={{ "--brand": primaryColor, "--brand-soft": secondaryColor } as React.CSSProperties}>
+      <section className="relative overflow-hidden border-b border-border/70 bg-background">
+        {data.company.banner_url ? (
+          <Image src={data.company.banner_url} alt="" fill priority className="object-cover opacity-20" sizes="100vw" />
+        ) : (
+          <div className="absolute inset-0 opacity-40" style={{ background: `linear-gradient(135deg, ${secondaryColor}, transparent 68%)` }} />
+        )}
+        <div className="page-shell relative py-7 sm:py-10">
+          <div className="mx-auto max-w-5xl">
+            <Badge variant="secondary">Reserva online</Badge>
+            <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div className="flex items-start gap-4">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+                  {data.company.logo_url ? (
+                    <Image src={data.company.logo_url} alt={`Logo de ${data.company.name}`} width={56} height={56} className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="text-lg font-semibold" style={{ color: primaryColor }}>{data.company.name.slice(0, 1)}</span>
+                  )}
+                </div>
+                <div>
+                  <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+                    {data.company.name}
+                  </h1>
+                  <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+                    Escolha serviço, profissional, data e horário em uma experiência rápida e segura.
+                  </p>
+                </div>
+              </div>
+              {data.company.address ? (
+                <div className="flex items-center gap-2 rounded-xl border border-border bg-card/90 px-3 py-2 text-sm text-muted-foreground shadow-soft">
+                  <MapPin className="h-4 w-4" style={{ color: primaryColor }} />
+                  {data.company.address}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="page-shell py-6 sm:py-8">
+        <form onSubmit={handleSubmit} className="mx-auto grid max-w-5xl gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="space-y-5">
+            <StepCard step="1. Serviço" title="Escolha o que deseja reservar" description="A duração do serviço define os horários disponíveis.">
+              {data.services.length === 0 ? (
+                <EmptyState title="Nenhum serviço disponível" description="Esta empresa ainda não publicou serviços para reserva online." color={primaryColor} />
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {data.services.map((service) => {
+                    const active = service.id === selectedServiceId
+
+                    return (
+                      <SelectableCard
+                        key={service.id}
+                        active={active}
+                        color={primaryColor}
+                        onClick={() => setSelectedServiceId(service.id)}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ backgroundColor: secondaryColor, color: primaryColor }}>
+                            <Sparkles className="h-5 w-5" />
+                          </div>
+                          {active ? <CheckCircle2 className="h-5 w-5" style={{ color: primaryColor }} /> : null}
+                        </div>
+                        <div className="mt-4 font-medium text-foreground">{service.name}</div>
+                        <div className="mt-3 flex items-center justify-between text-sm">
+                          <span className="text-muted-foreground">{service.duration} min</span>
+                          <span className="font-medium text-foreground">{currency(Number(service.price))}</span>
+                        </div>
+                      </SelectableCard>
+                    )
+                  })}
+                </div>
+              )}
+            </StepCard>
+
+            <StepCard step="2. Profissional" title="Escolha quem vai atender" description="Os horários são calculados pela agenda individual do profissional.">
+              {data.staff.length === 0 ? (
+                <EmptyState title="Nenhum profissional disponível" description="A empresa ainda não cadastrou profissionais para reservas públicas." color={primaryColor} />
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {data.staff.map((member) => {
+                    const active = member.id === selectedStaffId
+                    const availability = member.bookings_today >= 8 ? "Agenda concorrida" : "Disponível hoje"
+
+                    return (
+                      <SelectableCard key={member.id} active={active} color={primaryColor} onClick={() => setSelectedStaffId(member.id)}>
+                        <div className="flex gap-4">
+                          <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-muted">
+                            {member.avatar_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={member.avatar_url} alt={member.name} className="h-full w-full object-cover" />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center" style={{ backgroundColor: secondaryColor, color: primaryColor }}>
+                                <UserRound className="h-6 w-6" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="truncate font-medium text-foreground">{member.name}</div>
+                                <div className="mt-1 text-sm text-muted-foreground">{member.specialty ?? member.role}</div>
+                              </div>
+                              {active ? <CheckCircle2 className="h-5 w-5 shrink-0" style={{ color: primaryColor }} /> : null}
+                            </div>
+                            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                              <span className="inline-flex items-center gap-1">
+                                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                                {Number(member.rating).toFixed(1)}
+                              </span>
+                              <span>·</span>
+                              <span>{availability}</span>
+                            </div>
+                            {member.bio ? <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted-foreground">{member.bio}</p> : null}
+                          </div>
+                        </div>
+                      </SelectableCard>
+                    )
+                  })}
+                </div>
+              )}
+            </StepCard>
+
+            <StepCard step="3. Data" title="Selecione o dia" description="Datas anteriores ficam bloqueadas automaticamente.">
+              <Calendar
+                month={month}
+                value={selectedDate}
+                onMonthChange={setMonth}
+                onSelect={handleDateSelect}
+                isDateDisabled={(date) => {
+                  const cleanDate = new Date(date)
+                  cleanDate.setHours(0, 0, 0, 0)
+                  return cleanDate < todayAtStart()
+                }}
+              />
+            </StepCard>
+
+            <StepCard
+              step="4. Horário"
+              title="Escolha um horário"
+              description={`${longDateFormatter.format(selectedDate)}${selectedStaff ? ` · ${selectedStaff.name}` : ""}`}
+              aside={isLoadingTimes ? <Loader2 className="h-5 w-5 animate-spin" style={{ color: primaryColor }} /> : null}
+            >
+              {isLoadingTimes ? (
+                <TimeSkeleton />
+              ) : availableTimes.length === 0 ? (
+                <EmptyState title="Sem horários livres" description="Escolha outro profissional, data ou serviço para continuar." color={primaryColor} />
+              ) : (
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {timeSlots.map((time) => {
+                    const available = availableTimes.includes(time)
+                    const active = effectiveSelectedTime === time
+
+                    return (
+                      <button
+                        key={time}
+                        type="button"
+                        disabled={!available}
+                        onClick={() => setSelectedTime(time)}
+                        className={cn(
+                          "rounded-xl border px-3 py-3 text-sm font-medium transition-all",
+                          !available && "cursor-not-allowed border-border bg-muted/60 text-muted-foreground/50",
+                          available && !active && "border-border bg-background text-foreground hover:-translate-y-0.5 hover:bg-muted",
+                          active && "text-white shadow-soft"
+                        )}
+                        style={active ? { backgroundColor: primaryColor, borderColor: primaryColor } : undefined}
+                      >
+                        {time}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </StepCard>
+
+            <StepCard step="5. Dados" title="Confirme seus dados" description="Usaremos essas informações apenas para a reserva.">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Input required value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Nome completo" autoComplete="name" />
+                <Input required value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="WhatsApp" autoComplete="tel" />
+                <Input className="sm:col-span-2" type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} placeholder="E-mail opcional" autoComplete="email" />
+              </div>
+            </StepCard>
+          </div>
+
+          <aside className="lg:sticky lg:top-6 lg:self-start">
+            <Card className="overflow-hidden border-border shadow-premium">
+              <CardHeader className="border-b border-border" style={{ backgroundColor: secondaryColor }}>
+                <Badge className="w-fit border-0 text-white" style={{ backgroundColor: primaryColor }}>Resumo</Badge>
+                <CardTitle className="mt-2 text-xl">Sua reserva</CardTitle>
+                <CardDescription>Revise antes de finalizar.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 p-5">
+                <SummaryRow label="Serviço" value={selectedService?.name ?? "Selecione"} />
+                <SummaryRow label="Profissional" value={selectedStaff?.name ?? "Selecione"} />
+                <SummaryRow label="Data" value={shortDateFormatter.format(selectedDate)} />
+                <SummaryRow label="Horário" value={effectiveSelectedTime || "Selecione"} />
+                <SummaryRow label="Valor" value={selectedService ? currency(Number(selectedService.price)) : "-"} />
+
+                {error ? (
+                  <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                    {error}
+                  </div>
+                ) : null}
+
+                <div className="rounded-2xl p-4" style={{ backgroundColor: secondaryColor }}>
+                  <div className="flex items-start gap-3">
+                    <Clock3 className="mt-0.5 h-4 w-4" style={{ color: primaryColor }} />
+                    <p className="text-sm leading-6 text-foreground">
+                      A agenda é bloqueada por profissional para evitar reserva duplicada.
+                    </p>
+                  </div>
+                </div>
+
+                <Button type="submit" size="lg" className="h-12 w-full border-0 text-white" style={{ backgroundColor: primaryColor }} disabled={isSubmitting || !selectedService || !selectedStaff || !effectiveSelectedTime}>
+                  {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <BadgeCheck className="h-4 w-4" />}
+                  Confirmar reserva
+                </Button>
+
+                <Button type="button" variant="outline" className="w-full" onClick={() => void loadAvailability(selectedDate)} disabled={isLoadingTimes}>
+                  <RefreshCw className={cn("h-4 w-4", isLoadingTimes && "animate-spin")} />
+                  Atualizar horários
+                </Button>
+              </CardContent>
+            </Card>
+          </aside>
+        </form>
+      </section>
+    </main>
+  )
+}
+
+function StepCard({ step, title, description, aside, children }: { step: string; title: string; description: string; aside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <Card>
+      <CardHeader className="flex-row items-start justify-between gap-4">
+        <div>
+          <Badge variant="secondary">{step}</Badge>
+          <CardTitle className="mt-2 text-xl">{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
+        </div>
+        {aside}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  )
+}
+
+function SelectableCard({ active, color, onClick, children }: { active: boolean; color: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <motion.button
+      type="button"
+      whileHover={{ y: -2 }}
+      onClick={onClick}
+      className={cn("rounded-2xl border bg-background p-4 text-left transition-shadow hover:shadow-soft", active && "shadow-soft")}
+      style={active ? { borderColor: color, backgroundColor: `${color}0D` } : undefined}
+    >
+      {children}
+    </motion.button>
+  )
+}
+
+function SummaryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-4 border-b border-border/70 pb-3 last:border-0">
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <span className="text-right text-sm font-medium text-foreground">{value}</span>
+    </div>
+  )
+}
+
+function EmptyState({ title, description, color }: { title: string; description: string; color: string }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-6 text-center">
+      <CalendarDays className="mx-auto h-6 w-6" style={{ color }} />
+      <div className="mt-3 font-medium text-foreground">{title}</div>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
+    </div>
+  )
+}
+
+function TimeSkeleton() {
+  return (
+    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+      {Array.from({ length: 12 }).map((_, index) => (
+        <div key={index} className="h-11 animate-pulse rounded-xl bg-muted" />
+      ))}
+    </div>
+  )
+}
