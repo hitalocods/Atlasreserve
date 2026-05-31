@@ -40,6 +40,23 @@ type StaffInput = {
   work_end?: string
 }
 
+type OperationSettingsInput = {
+  booking_confirmation_mode: string
+  bookings_paused: boolean
+  pause_reason?: string
+  daily_booking_limit?: number | null
+  slot_interval: number
+}
+
+type ScheduleBlockInput = {
+  staff_id?: string | null
+  block_type: string
+  reason: string
+  starts_at: string
+  ends_at: string
+  all_day: boolean
+}
+
 const allowedBookingStatuses = new Set(["pending", "confirmed", "cancelled", "completed", "no_show"])
 
 async function getCurrentCompanyId() {
@@ -207,6 +224,63 @@ export async function createStaffAction(input: StaffInput): Promise<ActionResult
     work_end: input.work_end || "18:00"
   })
 
+  if (error) return { error: error.message }
+
+  revalidatePath("/dashboard")
+  return {}
+}
+
+export async function updateOperationSettingsAction(input: OperationSettingsInput): Promise<ActionResult> {
+  const context = await getCurrentCompanyId()
+  if (context.error || !context.companyId) return { error: context.error }
+
+  const mode = input.booking_confirmation_mode === "manual" ? "manual" : "automatic"
+  const slotInterval = [10, 15, 20, 30, 45, 60].includes(input.slot_interval) ? input.slot_interval : 30
+
+  const { error } = await context.supabase.from("company_settings").upsert({
+    company_id: context.companyId,
+    booking_confirmation_mode: mode,
+    bookings_paused: input.bookings_paused,
+    pause_reason: input.pause_reason?.trim() || null,
+    daily_booking_limit: input.daily_booking_limit && input.daily_booking_limit > 0 ? input.daily_booking_limit : null,
+    slot_interval: slotInterval,
+    updated_at: new Date().toISOString()
+  })
+
+  if (error) return { error: error.message }
+
+  revalidatePath("/dashboard")
+  return {}
+}
+
+export async function createScheduleBlockAction(input: ScheduleBlockInput): Promise<ActionResult> {
+  const context = await getCurrentCompanyId()
+  if (context.error || !context.companyId) return { error: context.error }
+
+  if (!input.reason.trim()) return { error: "Informe o motivo do bloqueio." }
+  if (!input.starts_at || !input.ends_at) return { error: "Informe início e fim do bloqueio." }
+
+  const { error } = await context.supabase.from("schedule_blocks").insert({
+    company_id: context.companyId,
+    staff_id: input.staff_id || null,
+    block_type: input.block_type,
+    reason: input.reason.trim(),
+    starts_at: input.starts_at,
+    ends_at: input.ends_at,
+    all_day: input.all_day
+  })
+
+  if (error) return { error: error.message }
+
+  revalidatePath("/dashboard")
+  return {}
+}
+
+export async function deleteScheduleBlockAction(id: string): Promise<ActionResult> {
+  const context = await getCurrentCompanyId()
+  if (context.error || !context.companyId) return { error: context.error }
+
+  const { error } = await context.supabase.from("schedule_blocks").delete().eq("id", id).eq("company_id", context.companyId)
   if (error) return { error: error.message }
 
   revalidatePath("/dashboard")

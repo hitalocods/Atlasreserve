@@ -42,8 +42,11 @@ import {
   createCustomerAction,
   createServiceAction,
   createStaffAction,
+  createScheduleBlockAction,
   deleteBookingAction,
-  updateBookingAction
+  deleteScheduleBlockAction,
+  updateBookingAction,
+  updateOperationSettingsAction
 } from "@/app/dashboard/actions"
 import { createSupabaseBrowserClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
@@ -96,7 +99,26 @@ type Staff = {
   rating: number
   work_start: string
   work_end: string
+  availability: unknown
   created_at: string
+}
+
+type CompanySettings = {
+  booking_confirmation_mode: string
+  bookings_paused: boolean
+  pause_reason: string | null
+  daily_booking_limit: number | null
+  slot_interval: number
+}
+
+type ScheduleBlock = {
+  id: string
+  staff_id: string | null
+  block_type: string
+  reason: string
+  starts_at: string
+  ends_at: string
+  all_day: boolean
 }
 
 type Toast = {
@@ -175,6 +197,14 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
   const [services, setServices] = React.useState<Service[]>([])
   const [customers, setCustomers] = React.useState<Customer[]>([])
   const [staff, setStaff] = React.useState<Staff[]>([])
+  const [settings, setSettings] = React.useState<CompanySettings>({
+    booking_confirmation_mode: "automatic",
+    bookings_paused: false,
+    pause_reason: null,
+    daily_booking_limit: null,
+    slot_interval: 30
+  })
+  const [scheduleBlocks, setScheduleBlocks] = React.useState<ScheduleBlock[]>([])
   const [isLoading, setIsLoading] = React.useState(true)
   const [isSaving, setIsSaving] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -183,6 +213,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
   const [serviceOpen, setServiceOpen] = React.useState(false)
   const [customerOpen, setCustomerOpen] = React.useState(false)
   const [staffOpen, setStaffOpen] = React.useState(false)
+  const [blockOpen, setBlockOpen] = React.useState(false)
   const [editingBooking, setEditingBooking] = React.useState<Booking | null>(null)
   const [bookingForm, setBookingForm] = React.useState<BookingForm>(() => emptyBookingForm())
   const [serviceForm, setServiceForm] = React.useState({ name: "", duration: "60", price: "0", color: serviceColors[0] })
@@ -195,6 +226,21 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
     avatar_url: "",
     work_start: "08:00",
     work_end: "18:00"
+  })
+  const [settingsForm, setSettingsForm] = React.useState({
+    booking_confirmation_mode: "automatic",
+    bookings_paused: false,
+    pause_reason: "",
+    daily_booking_limit: "",
+    slot_interval: "30"
+  })
+  const [blockForm, setBlockForm] = React.useState({
+    staff_id: "",
+    block_type: "holiday",
+    reason: "",
+    starts_at: `${todayIso()}T00:00`,
+    ends_at: `${todayIso()}T23:59`,
+    all_day: true
   })
   const toastTimeoutsRef = React.useRef<number[]>([])
 
@@ -241,7 +287,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
 
     setCompanyId(profile.company_id)
 
-    const [servicesResult, bookingsResult, customersResult, staffResult] = await Promise.all([
+    const [servicesResult, bookingsResult, customersResult, staffResult, settingsResult, blocksResult] = await Promise.all([
       supabase.from("services").select("*").eq("company_id", profile.company_id).order("created_at", { ascending: false }),
       supabase
         .from("bookings")
@@ -250,10 +296,13 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
         .order("booking_date", { ascending: true })
         .order("booking_time", { ascending: true }),
       supabase.from("customers").select("*").eq("company_id", profile.company_id).order("created_at", { ascending: false }),
-      supabase.from("staff").select("*").eq("company_id", profile.company_id).order("created_at", { ascending: false })
+      supabase.from("staff").select("*").eq("company_id", profile.company_id).order("created_at", { ascending: false }),
+      supabase.from("company_settings").select("*").eq("company_id", profile.company_id).maybeSingle(),
+      supabase.from("schedule_blocks").select("*").eq("company_id", profile.company_id).order("starts_at", { ascending: true }).limit(8)
     ])
 
-    const requestError = servicesResult.error ?? bookingsResult.error ?? customersResult.error ?? staffResult.error
+    const requestError =
+      servicesResult.error ?? bookingsResult.error ?? customersResult.error ?? staffResult.error ?? settingsResult.error ?? blocksResult.error
 
     if (requestError) {
       setError(requestError.message)
@@ -265,6 +314,18 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
     setBookings((bookingsResult.data ?? []) as Booking[])
     setCustomers((customersResult.data ?? []) as Customer[])
     setStaff((staffResult.data ?? []) as Staff[])
+    if (settingsResult.data) {
+      const nextSettings = settingsResult.data as CompanySettings
+      setSettings(nextSettings)
+      setSettingsForm({
+        booking_confirmation_mode: nextSettings.booking_confirmation_mode,
+        bookings_paused: nextSettings.bookings_paused,
+        pause_reason: nextSettings.pause_reason ?? "",
+        daily_booking_limit: nextSettings.daily_booking_limit ? String(nextSettings.daily_booking_limit) : "",
+        slot_interval: String(nextSettings.slot_interval)
+      })
+    }
+    setScheduleBlocks((blocksResult.data ?? []) as ScheduleBlock[])
     setIsLoading(false)
   }, [supabase])
 
@@ -291,6 +352,12 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
         void loadData()
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "staff", filter: `company_id=eq.${companyId}` }, () => {
+        void loadData()
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "company_settings", filter: `company_id=eq.${companyId}` }, () => {
+        void loadData()
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "schedule_blocks", filter: `company_id=eq.${companyId}` }, () => {
         void loadData()
       })
       .subscribe()
@@ -537,6 +604,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
       rating: 4.9,
       work_start: staffForm.work_start,
       work_end: staffForm.work_end,
+      availability: {},
       created_at: new Date().toISOString()
     }
 
@@ -563,6 +631,71 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
     }
 
     setIsSaving(false)
+  }
+
+  async function saveOperationSettings() {
+    setIsSaving(true)
+
+    const { error: settingsError } = await updateOperationSettingsAction({
+      booking_confirmation_mode: settingsForm.booking_confirmation_mode,
+      bookings_paused: settingsForm.bookings_paused,
+      pause_reason: settingsForm.pause_reason,
+      daily_booking_limit: settingsForm.daily_booking_limit ? Number(settingsForm.daily_booking_limit) : null,
+      slot_interval: Number(settingsForm.slot_interval)
+    })
+
+    if (settingsError) {
+      showToast("error", settingsError)
+    } else {
+      showToast("success", "Configurações da agenda atualizadas.")
+      await loadData()
+    }
+
+    setIsSaving(false)
+  }
+
+  async function createScheduleBlock(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setIsSaving(true)
+
+    const { error: blockError } = await createScheduleBlockAction({
+      staff_id: blockForm.staff_id || null,
+      block_type: blockForm.block_type,
+      reason: blockForm.reason,
+      starts_at: new Date(blockForm.starts_at).toISOString(),
+      ends_at: new Date(blockForm.ends_at).toISOString(),
+      all_day: blockForm.all_day
+    })
+
+    if (blockError) {
+      showToast("error", blockError)
+    } else {
+      showToast("success", "Bloqueio criado na agenda.")
+      setBlockOpen(false)
+      setBlockForm({
+        staff_id: "",
+        block_type: "holiday",
+        reason: "",
+        starts_at: `${todayIso()}T00:00`,
+        ends_at: `${todayIso()}T23:59`,
+        all_day: true
+      })
+      await loadData()
+    }
+
+    setIsSaving(false)
+  }
+
+  async function deleteScheduleBlock(id: string) {
+    const { error: deleteError } = await deleteScheduleBlockAction(id)
+
+    if (deleteError) {
+      showToast("error", deleteError)
+      return
+    }
+
+    showToast("success", "Bloqueio removido.")
+    await loadData()
   }
 
   return (
@@ -617,6 +750,93 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
               </Button>
             </div>
           </div>
+
+          <Card id="agenda">
+            <CardHeader className="flex-row items-start justify-between gap-4">
+              <div>
+                <Badge variant="secondary">Operação</Badge>
+                <CardTitle className="mt-3 text-xl">Controle inteligente da agenda</CardTitle>
+                <CardDescription>
+                  {settings.bookings_paused
+                    ? "Agenda pausada para novas reservas públicas."
+                    : "Pausas, aprovação manual, limite diário e bloqueios especiais."}
+                </CardDescription>
+              </div>
+              <Button type="button" variant="outline" onClick={() => setBlockOpen(true)}>
+                <Plus className="h-4 w-4" />
+                Bloquear período
+              </Button>
+            </CardHeader>
+            <CardContent className="grid gap-4 xl:grid-cols-[1fr_1.1fr]">
+              <div className="grid gap-3 rounded-2xl border border-border bg-muted/20 p-4">
+                <label className="flex items-center justify-between gap-4 text-sm font-medium text-foreground">
+                  Agenda pausada
+                  <input
+                    type="checkbox"
+                    checked={settingsForm.bookings_paused}
+                    onChange={(event) => setSettingsForm((form) => ({ ...form, bookings_paused: event.target.checked }))}
+                    className="h-4 w-4"
+                  />
+                </label>
+                <Select
+                  value={settingsForm.booking_confirmation_mode}
+                  onChange={(event) => setSettingsForm((form) => ({ ...form, booking_confirmation_mode: event.target.value }))}
+                >
+                  <option value="automatic">Confirmação automática</option>
+                  <option value="manual">Aprovação manual</option>
+                </Select>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    placeholder="Limite diário"
+                    value={settingsForm.daily_booking_limit}
+                    onChange={(event) => setSettingsForm((form) => ({ ...form, daily_booking_limit: event.target.value }))}
+                  />
+                  <Select
+                    value={settingsForm.slot_interval}
+                    onChange={(event) => setSettingsForm((form) => ({ ...form, slot_interval: event.target.value }))}
+                  >
+                    <option value="15">Slots de 15 min</option>
+                    <option value="30">Slots de 30 min</option>
+                    <option value="45">Slots de 45 min</option>
+                    <option value="60">Slots de 60 min</option>
+                  </Select>
+                </div>
+                <Input
+                  placeholder="Motivo da pausa"
+                  value={settingsForm.pause_reason}
+                  onChange={(event) => setSettingsForm((form) => ({ ...form, pause_reason: event.target.value }))}
+                />
+                <Button type="button" onClick={() => void saveOperationSettings()} disabled={isSaving}>
+                  {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  Salvar operação
+                </Button>
+              </div>
+
+              <div className="space-y-3">
+                {scheduleBlocks.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-border bg-muted/20 p-5 text-sm text-muted-foreground">
+                    Nenhum feriado, pausa ou fechamento temporário cadastrado.
+                  </div>
+                ) : (
+                  scheduleBlocks.map((block) => (
+                    <div key={block.id} className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background px-4 py-3">
+                      <div>
+                        <div className="text-sm font-medium text-foreground">{block.reason}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {new Date(block.starts_at).toLocaleDateString("pt-BR")} · {block.block_type}
+                        </div>
+                      </div>
+                      <Button type="button" variant="outline" size="icon-sm" onClick={() => void deleteScheduleBlock(block.id)} aria-label="Remover bloqueio">
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </CardContent>
+          </Card>
 
           {error ? (
             <Card className="border-destructive/30 bg-destructive/5">
@@ -822,6 +1042,48 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
           onChange={(event) => setStaffForm((form) => ({ ...form, bio: event.target.value }))}
         />
       </SimpleCreateDialog>
+
+      <Dialog open={blockOpen} onOpenChange={setBlockOpen}>
+        <DialogContent>
+          <form onSubmit={createScheduleBlock}>
+            <DialogHeader>
+              <div>
+                <Badge variant="secondary">Bloqueio</Badge>
+                <DialogTitle className="mt-3">Bloquear agenda</DialogTitle>
+                <DialogDescription>Feriado, luto, manutenção, férias ou pausa operacional.</DialogDescription>
+              </div>
+              <DialogClose />
+            </DialogHeader>
+            <DialogBody className="grid gap-4">
+              <Select value={blockForm.block_type} onChange={(event) => setBlockForm((form) => ({ ...form, block_type: event.target.value }))}>
+                <option value="holiday">Feriado</option>
+                <option value="closure">Fechamento excepcional</option>
+                <option value="vacation">Férias</option>
+                <option value="mourning">Luto</option>
+                <option value="maintenance">Manutenção</option>
+                <option value="private_event">Evento privado</option>
+                <option value="pause">Pausa temporária</option>
+                <option value="unavailable">Indisponível</option>
+              </Select>
+              <Select value={blockForm.staff_id} onChange={(event) => setBlockForm((form) => ({ ...form, staff_id: event.target.value }))}>
+                <option value="">Toda a empresa</option>
+                {staff.map((member) => (
+                  <option key={member.id} value={member.id}>{member.name}</option>
+                ))}
+              </Select>
+              <Input required placeholder="Motivo" value={blockForm.reason} onChange={(event) => setBlockForm((form) => ({ ...form, reason: event.target.value }))} />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Input type="datetime-local" value={blockForm.starts_at} onChange={(event) => setBlockForm((form) => ({ ...form, starts_at: event.target.value }))} />
+                <Input type="datetime-local" value={blockForm.ends_at} onChange={(event) => setBlockForm((form) => ({ ...form, ends_at: event.target.value }))} />
+              </div>
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setBlockOpen(false)}>Cancelar</Button>
+              <Button type="submit" disabled={isSaving}>{isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Criar bloqueio</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

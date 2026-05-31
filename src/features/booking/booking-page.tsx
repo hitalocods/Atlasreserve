@@ -38,11 +38,30 @@ export type PublicBookingData = {
     banner_url: string | null
     primary_color: string
     secondary_color: string
+    timezone: string
+    working_hours: WeeklySchedule
+  }
+  settings: {
+    booking_confirmation_mode: string
+    bookings_paused: boolean
+    pause_reason: string | null
+    daily_booking_limit: number | null
+    slot_interval: number
   }
   services: PublicService[]
   staff: PublicStaff[]
   blocked_slots: BlockedSlot[]
+  schedule_blocks: ScheduleBlock[]
 }
+
+type DaySchedule = {
+  open: boolean
+  start: string
+  end: string
+  breaks: Array<{ start: string; end: string }>
+}
+
+type WeeklySchedule = Record<string, DaySchedule>
 
 type PublicService = {
   id: string
@@ -62,6 +81,7 @@ type PublicStaff = {
   rating: number
   work_start: string
   work_end: string
+  availability: WeeklySchedule
   bookings_today: number
 }
 
@@ -72,33 +92,20 @@ type BlockedSlot = {
   duration: number
 }
 
+type ScheduleBlock = {
+  id: string
+  staff_id: string | null
+  block_type: string
+  reason: string
+  starts_at: string
+  ends_at: string
+  all_day: boolean
+}
+
 type PublicBookingPageProps = {
   slug: string
   initialData: PublicBookingData
 }
-
-const timeSlots = [
-  "08:00",
-  "08:30",
-  "09:00",
-  "09:30",
-  "10:00",
-  "10:30",
-  "11:00",
-  "11:30",
-  "12:00",
-  "13:00",
-  "13:30",
-  "14:00",
-  "14:30",
-  "15:00",
-  "15:30",
-  "16:00",
-  "16:30",
-  "17:00",
-  "17:30",
-  "18:00"
-]
 
 const shortDateFormatter = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -138,6 +145,35 @@ function overlaps(start: number, duration: number, blockedStart: number, blocked
   return start < blockedStart + blockedDuration && start + duration > blockedStart
 }
 
+function timeFromMinutes(total: number) {
+  const hours = Math.floor(total / 60)
+  const minutes = total % 60
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`
+}
+
+function getDaySchedule(schedule: WeeklySchedule, date: Date) {
+  return schedule[String(date.getDay())]
+}
+
+function hasBreakOverlap(schedule: DaySchedule, start: number, end: number) {
+  return (schedule.breaks ?? []).some((item) => start < minutesFromTime(item.end) && end > minutesFromTime(item.start))
+}
+
+function blockTypeLabel(type: string) {
+  const labels: Record<string, string> = {
+    holiday: "Feriado",
+    closure: "Fechamento",
+    vacation: "Férias",
+    mourning: "Luto",
+    maintenance: "Manutenção",
+    private_event: "Evento privado",
+    pause: "Pausa",
+    unavailable: "Indisponível"
+  }
+
+  return labels[type] ?? "Bloqueio"
+}
+
 function buildWhatsAppUrl(booking: NonNullable<PublicBookingResult["booking"]>, customerPhone: string) {
   const rawTarget = booking.company_whatsapp || customerPhone
   const target = rawTarget.replace(/\D/g, "")
@@ -168,23 +204,67 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
   const secondaryColor = data.company.secondary_color || "#EFF6FF"
 
   const availableTimes = React.useMemo(() => {
-    if (!selectedService || !selectedStaff) return []
+    if (!selectedService || !selectedStaff || data.settings.bookings_paused) return []
 
-    const workStart = minutesFromTime(selectedStaff.work_start)
-    const workEnd = minutesFromTime(selectedStaff.work_end)
+    const companySchedule = getDaySchedule(data.company.working_hours, selectedDate)
+    const staffSchedule = getDaySchedule(selectedStaff.availability, selectedDate)
 
-    return timeSlots.filter((time) => {
-      const start = minutesFromTime(time)
+    if (!companySchedule?.open || !staffSchedule?.open) return []
+
+    const workStart = Math.max(minutesFromTime(companySchedule.start), minutesFromTime(staffSchedule.start))
+    const workEnd = Math.min(minutesFromTime(companySchedule.end), minutesFromTime(staffSchedule.end))
+    const interval = data.settings.slot_interval || 30
+    const slots: string[] = []
+
+    for (let start = workStart; start + selectedService.duration <= workEnd; start += interval) {
       const end = start + selectedService.duration
+      const time = timeFromMinutes(start)
 
-      if (start < workStart || end > workEnd) return false
+      if (hasBreakOverlap(companySchedule, start, end) || hasBreakOverlap(staffSchedule, start, end)) continue
 
-      return !data.blocked_slots.some((slot) => {
+      const overlapsScheduleBlock = data.schedule_blocks.some((block) => {
+        if (block.staff_id && block.staff_id !== selectedStaff.id) return false
+        const blockStart = new Date(block.starts_at)
+        const blockEnd = new Date(block.ends_at)
+        const slotStart = new Date(selectedDate)
+        slotStart.setHours(Math.floor(start / 60), start % 60, 0, 0)
+        const slotEnd = new Date(selectedDate)
+        slotEnd.setHours(Math.floor(end / 60), end % 60, 0, 0)
+        return blockStart < slotEnd && blockEnd > slotStart
+      })
+
+      if (overlapsScheduleBlock) continue
+
+      const alreadyBooked = data.blocked_slots.some((slot) => {
         if (slot.staff_id !== selectedStaff.id) return false
         return overlaps(start, selectedService.duration, minutesFromTime(slot.booking_time), slot.duration)
       })
-    })
-  }, [data.blocked_slots, selectedService, selectedStaff])
+
+      if (!alreadyBooked) slots.push(time)
+    }
+
+    return slots
+  }, [data, selectedDate, selectedService, selectedStaff])
+
+  const visibleTimeSlots = React.useMemo(() => {
+    if (!selectedService || !selectedStaff) return []
+
+    const companySchedule = getDaySchedule(data.company.working_hours, selectedDate)
+    const staffSchedule = getDaySchedule(selectedStaff.availability, selectedDate)
+
+    if (!companySchedule?.open || !staffSchedule?.open) return []
+
+    const workStart = Math.max(minutesFromTime(companySchedule.start), minutesFromTime(staffSchedule.start))
+    const workEnd = Math.min(minutesFromTime(companySchedule.end), minutesFromTime(staffSchedule.end))
+    const interval = data.settings.slot_interval || 30
+    const slots: string[] = []
+
+    for (let start = workStart; start + selectedService.duration <= workEnd; start += interval) {
+      slots.push(timeFromMinutes(start))
+    }
+
+    return slots
+  }, [data.company.working_hours, data.settings.slot_interval, selectedDate, selectedService, selectedStaff])
 
   const effectiveSelectedTime = selectedTime && availableTimes.includes(selectedTime) ? selectedTime : availableTimes[0] ?? ""
 
@@ -268,10 +348,16 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                 <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-white" style={{ backgroundColor: primaryColor }}>
                   <CheckCircle2 className="h-8 w-8" />
                 </div>
-                <Badge className="mt-6 border-0 text-white" style={{ backgroundColor: primaryColor }}>Reserva confirmada</Badge>
-                <h1 className="mt-4 text-3xl font-semibold tracking-tight text-foreground">Tudo certo.</h1>
+                <Badge className="mt-6 border-0 text-white" style={{ backgroundColor: primaryColor }}>
+                  {success.status === "pending" ? "Aguardando aprovação" : "Reserva confirmada"}
+                </Badge>
+                <h1 className="mt-4 text-3xl font-semibold tracking-tight text-foreground">
+                  {success.status === "pending" ? "Solicitação enviada." : "Tudo certo."}
+                </h1>
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                  Sua reserva em {success.company_name} foi registrada com sucesso.
+                  {success.status === "pending"
+                    ? `Sua solicitação em ${success.company_name} foi enviada e aguarda aprovação.`
+                    : `Sua reserva em ${success.company_name} foi registrada com sucesso.`}
                 </p>
 
                 <div className="mt-6 rounded-2xl border border-border bg-muted/30 p-4 text-left">
@@ -336,6 +422,11 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                 </div>
               ) : null}
             </div>
+            {data.settings.bookings_paused ? (
+              <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                Agenda temporariamente pausada{data.settings.pause_reason ? `: ${data.settings.pause_reason}` : "."}
+              </div>
+            ) : null}
           </div>
         </div>
       </section>
@@ -447,10 +538,18 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
               {isLoadingTimes ? (
                 <TimeSkeleton />
               ) : availableTimes.length === 0 ? (
-                <EmptyState title="Sem horários livres" description="Escolha outro profissional, data ou serviço para continuar." color={primaryColor} />
+                <EmptyState
+                  title="Sem horários livres"
+                  description={
+                    data.settings.bookings_paused
+                      ? "A agenda está pausada temporariamente."
+                      : "Escolha outro profissional, data ou serviço para continuar."
+                  }
+                  color={primaryColor}
+                />
               ) : (
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {timeSlots.map((time) => {
+                  {visibleTimeSlots.map((time) => {
                     const available = availableTimes.includes(time)
                     const active = effectiveSelectedTime === time
 
@@ -476,6 +575,24 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
               )}
             </StepCard>
 
+            {data.schedule_blocks.length > 0 ? (
+              <Card>
+                <CardHeader>
+                  <Badge variant="secondary">Agenda</Badge>
+                  <CardTitle className="mt-2 text-xl">Bloqueios do dia</CardTitle>
+                  <CardDescription>Períodos indisponíveis já considerados nos horários.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {data.schedule_blocks.map((block) => (
+                    <div key={block.id} className="rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm">
+                      <div className="font-medium text-foreground">{blockTypeLabel(block.block_type)}</div>
+                      <div className="mt-1 text-muted-foreground">{block.reason}</div>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            ) : null}
+
             <StepCard step="5. Dados" title="Confirme seus dados" description="Usaremos essas informações apenas para a reserva.">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input required value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Nome completo" autoComplete="name" />
@@ -498,6 +615,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                 <SummaryRow label="Data" value={shortDateFormatter.format(selectedDate)} />
                 <SummaryRow label="Horário" value={effectiveSelectedTime || "Selecione"} />
                 <SummaryRow label="Valor" value={selectedService ? currency(Number(selectedService.price)) : "-"} />
+                <SummaryRow label="Confirmação" value={data.settings.booking_confirmation_mode === "manual" ? "Aprovação manual" : "Automática"} />
 
                 {error ? (
                   <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">

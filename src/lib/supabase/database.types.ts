@@ -21,7 +21,9 @@ export type Database = {
           primary_color: string
           secondary_color: string
           slug: string
+          timezone: string
           whatsapp: string | null
+          working_hours: Json
         }
         Insert: {
           address?: string | null
@@ -34,7 +36,9 @@ export type Database = {
           primary_color?: string
           secondary_color?: string
           slug: string
+          timezone?: string
           whatsapp?: string | null
+          working_hours?: Json
         }
         Update: {
           address?: string | null
@@ -47,7 +51,9 @@ export type Database = {
           primary_color?: string
           secondary_color?: string
           slug?: string
+          timezone?: string
           whatsapp?: string | null
+          working_hours?: Json
         }
         Relationships: []
       }
@@ -226,6 +232,7 @@ export type Database = {
           specialty: string | null
           work_end: string
           work_start: string
+          availability: Json
         }
         Insert: {
           avatar_url?: string | null
@@ -239,6 +246,7 @@ export type Database = {
           specialty?: string | null
           work_end?: string
           work_start?: string
+          availability?: Json
         }
         Update: {
           avatar_url?: string | null
@@ -252,6 +260,7 @@ export type Database = {
           specialty?: string | null
           work_end?: string
           work_start?: string
+          availability?: Json
         }
         Relationships: [
           {
@@ -262,6 +271,83 @@ export type Database = {
             referencedColumns: ["id"]
           }
         ]
+      }
+      company_settings: {
+        Row: {
+          booking_confirmation_mode: string
+          bookings_paused: boolean
+          company_id: string
+          created_at: string
+          daily_booking_limit: number | null
+          pause_reason: string | null
+          slot_interval: number
+          updated_at: string
+        }
+        Insert: {
+          booking_confirmation_mode?: string
+          bookings_paused?: boolean
+          company_id: string
+          created_at?: string
+          daily_booking_limit?: number | null
+          pause_reason?: string | null
+          slot_interval?: number
+          updated_at?: string
+        }
+        Update: {
+          booking_confirmation_mode?: string
+          bookings_paused?: boolean
+          company_id?: string
+          created_at?: string
+          daily_booking_limit?: number | null
+          pause_reason?: string | null
+          slot_interval?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "company_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      schedule_blocks: {
+        Row: {
+          all_day: boolean
+          block_type: string
+          company_id: string
+          created_at: string
+          ends_at: string
+          id: string
+          reason: string
+          staff_id: string | null
+          starts_at: string
+        }
+        Insert: {
+          all_day?: boolean
+          block_type?: string
+          company_id: string
+          created_at?: string
+          ends_at: string
+          id?: string
+          reason: string
+          staff_id?: string | null
+          starts_at: string
+        }
+        Update: {
+          all_day?: boolean
+          block_type?: string
+          company_id?: string
+          created_at?: string
+          ends_at?: string
+          id?: string
+          reason?: string
+          staff_id?: string | null
+          starts_at?: string
+        }
+        Relationships: []
       }
     }
     Views: Record<string, never>

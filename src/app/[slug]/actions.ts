@@ -23,6 +23,7 @@ export type PublicBookingResult = {
     staff_name: string
     booking_date: string
     booking_time: string
+    status: string
   }
 }
 
@@ -35,6 +36,14 @@ function publicBookingError(message?: string) {
   if (message?.includes("SERVICO_INVALIDO")) return "Serviço inválido para esta empresa."
   if (message?.includes("PROFISSIONAL_INVALIDO")) return "Profissional inválido para esta empresa."
   if (message?.includes("FORA_DO_HORARIO")) return "Este horário está fora da agenda do profissional."
+  if (message?.includes("FORA_DO_HORARIO_EMPRESA")) return "Este horário está fora do funcionamento da empresa."
+  if (message?.includes("EMPRESA_FECHADA")) return "A empresa está fechada nesta data."
+  if (message?.includes("PROFISSIONAL_INDISPONIVEL")) return "O profissional não atende nesta data."
+  if (message?.includes("INTERVALO_EMPRESA")) return "Este horário cai em um intervalo da empresa."
+  if (message?.includes("INTERVALO_PROFISSIONAL")) return "Este horário cai em um intervalo do profissional."
+  if (message?.includes("PERIODO_BLOQUEADO")) return "Este período está bloqueado na agenda."
+  if (message?.includes("LIMITE_DIARIO")) return "O limite de reservas para este dia foi atingido."
+  if (message?.includes("AGENDA_PAUSADA")) return "A agenda está temporariamente pausada."
   return "Não foi possível confirmar a reserva. Tente novamente."
 }
 
