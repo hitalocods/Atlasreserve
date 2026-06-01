@@ -99,8 +99,11 @@ export type Database = {
           created_at: string
           duration: number
           id: string
+          image_url: string | null
           name: string
           price: number
+          resource_type: string | null
+          capacity: number | null
         }
         Insert: {
           company_id: string
@@ -108,8 +111,11 @@ export type Database = {
           created_at?: string
           duration: number
           id?: string
+          image_url?: string | null
           name: string
           price: number
+          resource_type?: string | null
+          capacity?: number | null
         }
         Update: {
           company_id?: string
@@ -117,8 +123,11 @@ export type Database = {
           created_at?: string
           duration?: number
           id?: string
+          image_url?: string | null
           name?: string
           price?: number
+          resource_type?: string | null
+          capacity?: number | null
         }
         Relationships: [
           {
@@ -363,7 +372,7 @@ export type Database = {
         Args: {
           company_slug: string
           selected_service_id: string
-          selected_staff_id: string
+          selected_staff_id: string | null
           customer_name: string
           customer_phone: string
           customer_email: string

@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server"
 export type PublicBookingInput = {
   slug: string
   serviceId: string
-  staffId: string
+  staffId?: string | null
   customerName: string
   customerPhone: string
   customerEmail: string
@@ -20,7 +20,7 @@ export type PublicBookingResult = {
     company_name: string
     company_whatsapp: string | null
     service_name: string
-    staff_name: string
+    staff_name: string | null
     booking_date: string
     booking_time: string
     status: string
@@ -49,7 +49,6 @@ function publicBookingError(message?: string) {
 
 export async function createPublicBookingAction(input: PublicBookingInput): Promise<PublicBookingResult> {
   if (!input.serviceId) return { error: "Selecione um serviço." }
-  if (!input.staffId) return { error: "Selecione um profissional." }
   if (!input.date) return { error: "Selecione uma data." }
   if (!input.time) return { error: "Selecione um horário." }
   if (!input.customerName.trim()) return { error: "Informe seu nome." }
@@ -59,7 +58,7 @@ export async function createPublicBookingAction(input: PublicBookingInput): Prom
   const { data, error } = await supabase.rpc("create_public_booking", {
     company_slug: input.slug,
     selected_service_id: input.serviceId,
-    selected_staff_id: input.staffId,
+    selected_staff_id: input.staffId ?? null,
     customer_name: input.customerName,
     customer_phone: input.customerPhone,
     customer_email: input.customerEmail,

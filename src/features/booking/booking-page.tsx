@@ -69,6 +69,9 @@ type PublicService = {
   duration: number
   price: number
   color: string | null
+  image_url?: string | null
+  resource_type?: string | null
+  capacity?: number | null
 }
 
 type PublicStaff = {
@@ -177,9 +180,20 @@ function blockTypeLabel(type: string) {
 function buildWhatsAppUrl(booking: NonNullable<PublicBookingResult["booking"]>, customerPhone: string) {
   const rawTarget = booking.company_whatsapp || customerPhone
   const target = rawTarget.replace(/\D/g, "")
-  const message = `Olá! Reserva confirmada em ${booking.company_name}: ${booking.service_name} com ${booking.staff_name}, ${booking.booking_date} às ${booking.booking_time}.`
+  const staffText = booking.staff_name ? ` com ${booking.staff_name}` : ""
+  const message = `Olá! Reserva confirmada em ${booking.company_name}: ${booking.service_name}${staffText}, ${booking.booking_date} às ${booking.booking_time}.`
 
   return `https://wa.me/${target}?text=${encodeURIComponent(message)}`
+}
+
+function isArenaBusiness(type?: string | null) {
+  return ["arena", "sports", "quadra"].includes(type ?? "")
+}
+
+function scrollToStep(ref: React.RefObject<HTMLElement | null>) {
+  window.requestAnimationFrame(() => {
+    ref.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+  })
 }
 
 export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps) {
@@ -197,22 +211,37 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
   const [isLoadingTimes, setIsLoadingTimes] = React.useState(false)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const [success, setSuccess] = React.useState<PublicBookingResult["booking"] | null>(null)
+  const staffStepRef = React.useRef<HTMLElement | null>(null)
+  const dateStepRef = React.useRef<HTMLElement | null>(null)
+  const timeStepRef = React.useRef<HTMLElement | null>(null)
+  const customerStepRef = React.useRef<HTMLElement | null>(null)
 
   const selectedService = data.services.find((service) => service.id === selectedServiceId) ?? data.services[0]
   const selectedStaff = data.staff.find((staff) => staff.id === selectedStaffId) ?? data.staff[0]
   const primaryColor = data.company.primary_color || "#2563EB"
   const secondaryColor = data.company.secondary_color || "#EFF6FF"
+  const arenaMode = isArenaBusiness(data.company.business_type)
+  const selectedStaffForSchedule = arenaMode ? null : selectedStaff
+  const activeSteps = arenaMode
+    ? ["Quadra", "Data", "Horário", "Confirmar"]
+    : ["Serviço", "Profissional", "Data", "Horário", "Confirmar"]
 
   const availableTimes = React.useMemo(() => {
-    if (!selectedService || !selectedStaff || data.settings.bookings_paused) return []
+    if (!selectedService || data.settings.bookings_paused) return []
+    if (!arenaMode && !selectedStaffForSchedule) return []
 
     const companySchedule = getDaySchedule(data.company.working_hours, selectedDate)
-    const staffSchedule = getDaySchedule(selectedStaff.availability, selectedDate)
+    const staffSchedule = selectedStaffForSchedule ? getDaySchedule(selectedStaffForSchedule.availability, selectedDate) : null
 
-    if (!companySchedule?.open || !staffSchedule?.open) return []
+    if (!companySchedule?.open) return []
+    if (!arenaMode && !staffSchedule?.open) return []
 
-    const workStart = Math.max(minutesFromTime(companySchedule.start), minutesFromTime(staffSchedule.start))
-    const workEnd = Math.min(minutesFromTime(companySchedule.end), minutesFromTime(staffSchedule.end))
+    const workStart = staffSchedule
+      ? Math.max(minutesFromTime(companySchedule.start), minutesFromTime(staffSchedule.start))
+      : minutesFromTime(companySchedule.start)
+    const workEnd = staffSchedule
+      ? Math.min(minutesFromTime(companySchedule.end), minutesFromTime(staffSchedule.end))
+      : minutesFromTime(companySchedule.end)
     const interval = data.settings.slot_interval || 30
     const slots: string[] = []
 
@@ -220,10 +249,15 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
       const end = start + selectedService.duration
       const time = timeFromMinutes(start)
 
-      if (hasBreakOverlap(companySchedule, start, end) || hasBreakOverlap(staffSchedule, start, end)) continue
+      if (hasBreakOverlap(companySchedule, start, end)) continue
+      if (staffSchedule && hasBreakOverlap(staffSchedule, start, end)) continue
 
       const overlapsScheduleBlock = data.schedule_blocks.some((block) => {
-        if (block.staff_id && block.staff_id !== selectedStaff.id) return false
+        if (arenaMode) {
+          if (block.staff_id) return false
+        } else if (block.staff_id && block.staff_id !== selectedStaffForSchedule?.id) {
+          return false
+        }
         const blockStart = new Date(block.starts_at)
         const blockEnd = new Date(block.ends_at)
         const slotStart = new Date(selectedDate)
@@ -236,7 +270,11 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
       if (overlapsScheduleBlock) continue
 
       const alreadyBooked = data.blocked_slots.some((slot) => {
-        if (slot.staff_id !== selectedStaff.id) return false
+        if (arenaMode) {
+          if (slot.service_id !== selectedService.id) return false
+        } else if (slot.staff_id !== selectedStaffForSchedule?.id) {
+          return false
+        }
         return overlaps(start, selectedService.duration, minutesFromTime(slot.booking_time), slot.duration)
       })
 
@@ -244,18 +282,24 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
     }
 
     return slots
-  }, [data, selectedDate, selectedService, selectedStaff])
+  }, [arenaMode, data, selectedDate, selectedService, selectedStaffForSchedule])
 
   const visibleTimeSlots = React.useMemo(() => {
-    if (!selectedService || !selectedStaff) return []
+    if (!selectedService) return []
+    if (!arenaMode && !selectedStaffForSchedule) return []
 
     const companySchedule = getDaySchedule(data.company.working_hours, selectedDate)
-    const staffSchedule = getDaySchedule(selectedStaff.availability, selectedDate)
+    const staffSchedule = selectedStaffForSchedule ? getDaySchedule(selectedStaffForSchedule.availability, selectedDate) : null
 
-    if (!companySchedule?.open || !staffSchedule?.open) return []
+    if (!companySchedule?.open) return []
+    if (!arenaMode && !staffSchedule?.open) return []
 
-    const workStart = Math.max(minutesFromTime(companySchedule.start), minutesFromTime(staffSchedule.start))
-    const workEnd = Math.min(minutesFromTime(companySchedule.end), minutesFromTime(staffSchedule.end))
+    const workStart = staffSchedule
+      ? Math.max(minutesFromTime(companySchedule.start), minutesFromTime(staffSchedule.start))
+      : minutesFromTime(companySchedule.start)
+    const workEnd = staffSchedule
+      ? Math.min(minutesFromTime(companySchedule.end), minutesFromTime(staffSchedule.end))
+      : minutesFromTime(companySchedule.end)
     const interval = data.settings.slot_interval || 30
     const slots: string[] = []
 
@@ -264,9 +308,17 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
     }
 
     return slots
-  }, [data.company.working_hours, data.settings.slot_interval, selectedDate, selectedService, selectedStaff])
+  }, [arenaMode, data.company.working_hours, data.settings.slot_interval, selectedDate, selectedService, selectedStaffForSchedule])
 
   const effectiveSelectedTime = selectedTime && availableTimes.includes(selectedTime) ? selectedTime : availableTimes[0] ?? ""
+  const progressIndex = React.useMemo(() => {
+    if (!selectedServiceId) return 0
+    if (!arenaMode && !selectedStaffId) return 1
+    if (!selectedDate) return arenaMode ? 1 : 2
+    if (!effectiveSelectedTime) return arenaMode ? 2 : 3
+    if (!customerName || !customerPhone) return arenaMode ? 3 : 4
+    return activeSteps.length
+  }, [activeSteps.length, arenaMode, customerName, customerPhone, effectiveSelectedTime, selectedDate, selectedServiceId, selectedStaffId])
 
   async function loadAvailability(date: Date) {
     setIsLoadingTimes(true)
@@ -291,6 +343,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
     cleanDate.setHours(0, 0, 0, 0)
     setSelectedDate(cleanDate)
     void loadAvailability(cleanDate)
+    scrollToStep(timeStepRef)
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -298,11 +351,11 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
     setError(null)
 
     if (!selectedService) {
-      setError("Esta empresa ainda não possui serviços disponíveis.")
+      setError(arenaMode ? "Selecione uma quadra disponível." : "Esta empresa ainda não possui serviços disponíveis.")
       return
     }
 
-    if (!selectedStaff) {
+    if (!arenaMode && !selectedStaff) {
       setError("Selecione um profissional.")
       return
     }
@@ -317,7 +370,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
     const result = await createPublicBookingAction({
       slug,
       serviceId: selectedService.id,
-      staffId: selectedStaff.id,
+      staffId: arenaMode ? null : (selectedStaff?.id ?? null),
       customerName,
       customerPhone,
       customerEmail,
@@ -363,7 +416,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                 <div className="mt-6 rounded-2xl border border-border bg-muted/30 p-4 text-left">
                   <div className="text-sm font-medium text-foreground">{success.service_name}</div>
                   <div className="mt-2 text-sm text-muted-foreground">
-                    Com {success.staff_name} · {success.booking_date} às {success.booking_time}
+                    {success.staff_name ? `Com ${success.staff_name} - ` : ""}{success.booking_date} as {success.booking_time}
                   </div>
                 </div>
 
@@ -427,6 +480,25 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                 Agenda temporariamente pausada{data.settings.pause_reason ? `: ${data.settings.pause_reason}` : "."}
               </div>
             ) : null}
+            <div className="mt-6 flex gap-2 overflow-x-auto pb-1">
+              {activeSteps.map((step, index) => {
+                const active = index <= progressIndex
+
+                return (
+                  <div
+                    key={step}
+                    className={cn(
+                      "flex min-w-fit items-center gap-2 rounded-full border px-3 py-2 text-xs font-medium transition-colors",
+                      active ? "text-white shadow-soft" : "border-border bg-card/90 text-muted-foreground"
+                    )}
+                    style={active ? { backgroundColor: primaryColor, borderColor: primaryColor } : undefined}
+                  >
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/20 text-[11px]">{index + 1}</span>
+                    {step}
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
       </section>
@@ -434,9 +506,13 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
       <section className="page-shell py-6 sm:py-8">
         <form onSubmit={handleSubmit} className="mx-auto grid max-w-5xl gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-5">
-            <StepCard step="1. Serviço" title="Escolha o que deseja reservar" description="A duração do serviço define os horários disponíveis.">
+            <StepCard
+              step={arenaMode ? "1. Quadra" : "1. Serviço"}
+              title={arenaMode ? "Escolha sua quadra" : "Escolha o que deseja reservar"}
+              description={arenaMode ? "Selecione a quadra ou recurso ideal para a sua reserva." : "A duração do serviço define os horários disponíveis."}
+            >
               {data.services.length === 0 ? (
-                <EmptyState title="Nenhum serviço disponível" description="Esta empresa ainda não publicou serviços para reserva online." color={primaryColor} />
+                <EmptyState title={arenaMode ? "Nenhuma quadra disponível" : "Nenhum serviço disponível"} description={arenaMode ? "Esta empresa ainda não publicou quadras para reserva online." : "Esta empresa ainda não publicou serviços para reserva online."} color={primaryColor} />
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {data.services.map((service) => {
@@ -447,8 +523,15 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                         key={service.id}
                         active={active}
                         color={primaryColor}
-                        onClick={() => setSelectedServiceId(service.id)}
+                        onClick={() => {
+                          setSelectedServiceId(service.id)
+                          scrollToStep(arenaMode ? dateStepRef : staffStepRef)
+                        }}
                       >
+                        {arenaMode && service.image_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={service.image_url} alt={service.name} className="mb-4 h-28 w-full rounded-xl object-cover" />
+                        ) : null}
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ backgroundColor: secondaryColor, color: primaryColor }}>
                             <Sparkles className="h-5 w-5" />
@@ -456,6 +539,12 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                           {active ? <CheckCircle2 className="h-5 w-5" style={{ color: primaryColor }} /> : null}
                         </div>
                         <div className="mt-4 font-medium text-foreground">{service.name}</div>
+                        {arenaMode ? (
+                          <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                            <span>{service.resource_type ?? "Quadra disponível"}</span>
+                            {service.capacity ? <span>Até {service.capacity} pessoas</span> : null}
+                          </div>
+                        ) : null}
                         <div className="mt-3 flex items-center justify-between text-sm">
                           <span className="text-muted-foreground">{service.duration} min</span>
                           <span className="font-medium text-foreground">{currency(Number(service.price))}</span>
@@ -467,7 +556,9 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
               )}
             </StepCard>
 
-            <StepCard step="2. Profissional" title="Escolha quem vai atender" description="Os horários são calculados pela agenda individual do profissional.">
+            {!arenaMode ? (
+              <section ref={staffStepRef}>
+                <StepCard step="2. Profissional" title="Escolha quem vai atender" description="Os horarios sao calculados pela agenda individual do profissional.">
               {data.staff.length === 0 ? (
                 <EmptyState title="Nenhum profissional disponível" description="A empresa ainda não cadastrou profissionais para reservas públicas." color={primaryColor} />
               ) : (
@@ -477,7 +568,15 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                     const availability = member.bookings_today >= 8 ? "Agenda concorrida" : "Disponível hoje"
 
                     return (
-                      <SelectableCard key={member.id} active={active} color={primaryColor} onClick={() => setSelectedStaffId(member.id)}>
+                      <SelectableCard
+                        key={member.id}
+                        active={active}
+                        color={primaryColor}
+                        onClick={() => {
+                          setSelectedStaffId(member.id)
+                          scrollToStep(dateStepRef)
+                        }}
+                      >
                         <div className="flex gap-4">
                           <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-muted">
                             {member.avatar_url ? (
@@ -513,9 +612,12 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                   })}
                 </div>
               )}
-            </StepCard>
+                </StepCard>
+              </section>
+            ) : null}
 
-            <StepCard step="3. Data" title="Selecione o dia" description="Datas anteriores ficam bloqueadas automaticamente.">
+            <section ref={dateStepRef}>
+              <StepCard step={arenaMode ? "2. Data" : "3. Data"} title="Selecione o dia" description="Datas anteriores ficam bloqueadas automaticamente.">
               <Calendar
                 month={month}
                 value={selectedDate}
@@ -527,14 +629,16 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                   return cleanDate < todayAtStart()
                 }}
               />
-            </StepCard>
+              </StepCard>
+            </section>
 
-            <StepCard
-              step="4. Horário"
-              title="Escolha um horário"
-              description={`${longDateFormatter.format(selectedDate)}${selectedStaff ? ` · ${selectedStaff.name}` : ""}`}
-              aside={isLoadingTimes ? <Loader2 className="h-5 w-5 animate-spin" style={{ color: primaryColor }} /> : null}
-            >
+            <section ref={timeStepRef}>
+              <StepCard
+                step={arenaMode ? "3. Horario" : "4. Horario"}
+                title={arenaMode ? "Horarios disponiveis" : "Escolha um horario"}
+                description={`${longDateFormatter.format(selectedDate)}${!arenaMode && selectedStaff ? ` · ${selectedStaff.name}` : ""}`}
+                aside={isLoadingTimes ? <Loader2 className="h-5 w-5 animate-spin" style={{ color: primaryColor }} /> : null}
+              >
               {isLoadingTimes ? (
                 <TimeSkeleton />
               ) : availableTimes.length === 0 ? (
@@ -558,7 +662,10 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                         key={time}
                         type="button"
                         disabled={!available}
-                        onClick={() => setSelectedTime(time)}
+                        onClick={() => {
+                          setSelectedTime(time)
+                          scrollToStep(customerStepRef)
+                        }}
                         className={cn(
                           "rounded-xl border px-3 py-3 text-sm font-medium transition-all",
                           !available && "cursor-not-allowed border-border bg-muted/60 text-muted-foreground/50",
@@ -573,7 +680,8 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                   })}
                 </div>
               )}
-            </StepCard>
+              </StepCard>
+            </section>
 
             {data.schedule_blocks.length > 0 ? (
               <Card>
@@ -593,16 +701,18 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
               </Card>
             ) : null}
 
-            <StepCard step="5. Dados" title="Confirme seus dados" description="Usaremos essas informações apenas para a reserva.">
+            <section ref={customerStepRef}>
+              <StepCard step={arenaMode ? "4. Dados" : "5. Dados"} title="Confirme seus dados" description="Usaremos essas informações apenas para a reserva.">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input required value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Nome completo" autoComplete="name" />
                 <Input required value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="WhatsApp" autoComplete="tel" />
                 <Input className="sm:col-span-2" type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} placeholder="E-mail opcional" autoComplete="email" />
               </div>
-            </StepCard>
+              </StepCard>
+            </section>
           </div>
 
-          <aside className="lg:sticky lg:top-6 lg:self-start">
+          <aside className="sticky bottom-3 z-20 lg:top-6 lg:bottom-auto lg:self-start">
             <Card className="overflow-hidden border-border shadow-premium">
               <CardHeader className="border-b border-border" style={{ backgroundColor: secondaryColor }}>
                 <Badge className="w-fit border-0 text-white" style={{ backgroundColor: primaryColor }}>Resumo</Badge>
@@ -610,8 +720,8 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                 <CardDescription>Revise antes de finalizar.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4 p-5">
-                <SummaryRow label="Serviço" value={selectedService?.name ?? "Selecione"} />
-                <SummaryRow label="Profissional" value={selectedStaff?.name ?? "Selecione"} />
+                <SummaryRow label={arenaMode ? "Quadra" : "Serviço"} value={selectedService?.name ?? "Selecione"} />
+                {!arenaMode ? <SummaryRow label="Profissional" value={selectedStaff?.name ?? "Selecione"} /> : null}
                 <SummaryRow label="Data" value={shortDateFormatter.format(selectedDate)} />
                 <SummaryRow label="Horário" value={effectiveSelectedTime || "Selecione"} />
                 <SummaryRow label="Valor" value={selectedService ? currency(Number(selectedService.price)) : "-"} />
@@ -627,12 +737,12 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                   <div className="flex items-start gap-3">
                     <Clock3 className="mt-0.5 h-4 w-4" style={{ color: primaryColor }} />
                     <p className="text-sm leading-6 text-foreground">
-                      A agenda é bloqueada por profissional para evitar reserva duplicada.
+                      {arenaMode ? "A agenda é bloqueada por quadra para evitar reserva duplicada." : "A agenda é bloqueada por profissional para evitar reserva duplicada."}
                     </p>
                   </div>
                 </div>
 
-                <Button type="submit" size="lg" className="h-12 w-full border-0 text-white" style={{ backgroundColor: primaryColor }} disabled={isSubmitting || !selectedService || !selectedStaff || !effectiveSelectedTime}>
+                <Button type="submit" size="lg" className="h-12 w-full border-0 text-white" style={{ backgroundColor: primaryColor }} disabled={isSubmitting || !selectedService || (!arenaMode && !selectedStaff) || !effectiveSelectedTime}>
                   {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <BadgeCheck className="h-4 w-4" />}
                   Confirmar reserva
                 </Button>
