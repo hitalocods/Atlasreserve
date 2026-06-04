@@ -63,6 +63,7 @@
 
 html {
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
@@ -72,6 +73,23 @@ body {
   color: hsl(var(--foreground));
   font-family: var(--font-inter), Inter, system-ui, sans-serif;
   text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
 }
 
 ::selection {
@@ -97,7 +115,11 @@ body {
   }
 
   .field {
-    @apply h-11 w-full rounded-xl border border-border bg-background px-4 text-sm text-foreground shadow-none outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/15;
+    @apply h-12 w-full rounded-xl border border-border bg-background px-4 text-base text-foreground shadow-none outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/15 sm:h-11 sm:text-sm;
+  }
+
+  .scrollbar-stable {
+    scrollbar-gutter: stable both-edges;
   }
 
   .focus-ring {

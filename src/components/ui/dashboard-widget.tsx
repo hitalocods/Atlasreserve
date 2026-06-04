@@ -25,13 +25,13 @@ export function DashboardWidget({
   children
 }: DashboardWidgetProps) {
   return (
-    <Card className={cn("h-full", className)}>
+    <Card className={cn("h-full min-w-0", className)}>
       <CardHeader className="pb-3">
         <CardDescription>{title}</CardDescription>
-        <CardTitle className="text-2xl tracking-tight">{value}</CardTitle>
-        {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+        <CardTitle className="break-words text-2xl tracking-tight sm:text-[1.7rem]">{value}</CardTitle>
+        {description ? <p className="text-sm leading-6 text-muted-foreground">{description}</p> : null}
       </CardHeader>
-      <CardContent className="flex items-end justify-between gap-4">
+      <CardContent className="flex items-end justify-between gap-4 pt-0">
         <div
           className={cn(
             "text-sm font-medium",

@@ -81,7 +81,7 @@ function DialogContent({
     <dialog
       ref={ref}
       className={cn(
-        "w-[min(92vw,42rem)] rounded-2xl border border-border bg-card p-0 shadow-premium backdrop:bg-slate-950/35",
+        "max-h-[calc(100dvh-2rem)] w-[min(92vw,42rem)] overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-premium backdrop:bg-slate-950/35",
         className
       )}
     >
@@ -91,7 +91,7 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex items-start justify-between gap-4 border-b border-border p-6", className)} {...props} />
+  return <div className={cn("flex items-start justify-between gap-4 border-b border-border p-4 sm:p-6", className)} {...props} />
 }
 
 function DialogTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
@@ -103,11 +103,19 @@ function DialogDescription({ className, ...props }: React.HTMLAttributes<HTMLPar
 }
 
 function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("p-6", className)} {...props} />
+  return <div className={cn("max-h-[calc(100dvh-14rem)] overflow-y-auto p-4 sm:p-6", className)} {...props} />
 }
 
 function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex items-center justify-end gap-3 border-t border-border p-6", className)} {...props} />
+  return (
+    <div
+      className={cn(
+        "flex flex-col-reverse gap-3 border-t border-border p-4 [&>*]:w-full sm:flex-row sm:items-center sm:justify-end sm:p-6 sm:[&>*]:w-auto",
+        className
+      )}
+      {...props}
+    />
+  )
 }
 
 function DialogClose({ children = <X className="h-4 w-4" /> }: { children?: React.ReactNode }) {

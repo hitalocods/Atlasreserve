@@ -11,6 +11,7 @@ import {
   LineChart,
   Loader2,
   LogOut,
+  Menu,
   Plus,
   RefreshCw,
   Trash2,
@@ -214,6 +215,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
   const [customerOpen, setCustomerOpen] = React.useState(false)
   const [staffOpen, setStaffOpen] = React.useState(false)
   const [blockOpen, setBlockOpen] = React.useState(false)
+  const [sidebarOpen, setSidebarOpen] = React.useState(false)
   const [editingBooking, setEditingBooking] = React.useState<Booking | null>(null)
   const [bookingForm, setBookingForm] = React.useState<BookingForm>(() => emptyBookingForm())
   const [serviceForm, setServiceForm] = React.useState({ name: "", duration: "60", price: "0", color: serviceColors[0] })
@@ -699,8 +701,8 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
   }
 
   return (
-    <div className="page-shell py-8 sm:py-10">
-      <div className="fixed right-4 top-4 z-50 space-y-2" aria-live="polite" aria-atomic="true">
+    <div className="page-shell py-4 sm:py-6 lg:py-8">
+      <div className="fixed inset-x-3 top-3 z-50 space-y-2 sm:inset-x-auto sm:right-4 sm:top-4" aria-live="polite" aria-atomic="true">
         <AnimatePresence>
           {toasts.map((toast) => (
             <motion.div
@@ -709,7 +711,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.98 }}
               className={cn(
-                "flex min-w-[18rem] items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm shadow-premium",
+                "flex w-full items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm shadow-premium sm:min-w-[18rem]",
                 toast.type === "success" ? "border-emerald-200 text-emerald-700" : "border-rose-200 text-rose-700"
               )}
             >
@@ -720,31 +722,80 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
         </AnimatePresence>
       </div>
 
-      <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <div className="hidden lg:block">
+      <AnimatePresence>
+        {sidebarOpen ? (
+          <motion.div className="fixed inset-0 z-40 md:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <button
+              type="button"
+              aria-label="Fechar navegação"
+              className="absolute inset-0 bg-slate-950/35"
+              onClick={() => setSidebarOpen(false)}
+            />
+            <motion.div
+              initial={{ x: -320 }}
+              animate={{ x: 0 }}
+              exit={{ x: -320 }}
+              transition={{ duration: 0.2, ease: "easeOut" }}
+              className="absolute inset-y-0 left-0 w-[min(86vw,20rem)] p-3"
+            >
+              <Sidebar
+                title={companyName}
+                description="Operação em tempo real"
+                items={sidebarItems}
+                footerLabel="Configurações"
+                onNavigate={() => setSidebarOpen(false)}
+              />
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
+      <div className="mx-auto grid max-w-[90rem] gap-4 md:grid-cols-[5rem_minmax(0,1fr)] lg:grid-cols-[15rem_minmax(0,1fr)] xl:gap-6">
+        <div className="hidden md:block lg:hidden">
+          <div className="sticky top-4 h-[calc(100dvh-2rem)]">
+            <Sidebar title={companyName} description="Operacao em tempo real" items={sidebarItems} footerLabel="Configuracoes" compact />
+          </div>
+        </div>
+
+        <div className="sticky top-6 hidden h-[calc(100dvh-3rem)] lg:block">
           <Sidebar title={companyName} description="Operação em tempo real" items={sidebarItems} footerLabel="Configurações" />
         </div>
 
-        <main className="space-y-6" id="overview">
+        <main className="min-w-0 space-y-4 sm:space-y-5 lg:space-y-6" id="overview">
+          <div className="flex items-start gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="shrink-0 md:hidden"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Abrir navegacao"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+            <div className="min-w-0 flex-1">
           <SectionTitle
             kicker="Painel"
             title={`Visão operacional de ${companyName}`}
             description="Reservas, receita, clientes, serviços e equipe conectados aos dados reais do Supabase."
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-soft">
-            <div className="text-sm text-muted-foreground">
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-soft sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 text-sm leading-6 text-muted-foreground">
               {companySlug ? `Agenda pública: /${companySlug}` : "Sessão ativa com dados isolados por empresa."}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
               {companySlug ? (
-                <Button asChild variant="outline" size="sm">
+                <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
                   <a href={`/${companySlug}`} target="_blank" rel="noreferrer">
                     Abrir agenda
                   </a>
                 </Button>
               ) : null}
-              <Button type="button" variant="outline" size="sm" onClick={handleLogout} disabled={isSaving}>
+              <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" onClick={handleLogout} disabled={isSaving}>
                 <LogOut className="h-4 w-4" />
                 Sair
               </Button>
@@ -752,7 +803,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
           </div>
 
           <Card id="agenda">
-            <CardHeader className="flex-row items-start justify-between gap-4">
+            <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <Badge variant="secondary">Operação</Badge>
                 <CardTitle className="mt-3 text-xl">Controle inteligente da agenda</CardTitle>
@@ -762,12 +813,12 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
                     : "Pausas, aprovação manual, limite diário e bloqueios especiais."}
                 </CardDescription>
               </div>
-              <Button type="button" variant="outline" onClick={() => setBlockOpen(true)}>
+              <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setBlockOpen(true)}>
                 <Plus className="h-4 w-4" />
                 Bloquear período
               </Button>
             </CardHeader>
-            <CardContent className="grid gap-4 xl:grid-cols-[1fr_1.1fr]">
+            <CardContent className="grid gap-4 p-4 sm:p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
               <div className="grid gap-3 rounded-2xl border border-border bg-muted/20 p-4">
                 <label className="flex items-center justify-between gap-4 text-sm font-medium text-foreground">
                   Agenda pausada
@@ -821,8 +872,8 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
                   </div>
                 ) : (
                   scheduleBlocks.map((block) => (
-                    <div key={block.id} className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background px-4 py-3">
-                      <div>
+                    <div key={block.id} className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-background px-4 py-3">
+                      <div className="min-w-0">
                         <div className="text-sm font-medium text-foreground">{block.reason}</div>
                         <div className="mt-1 text-xs text-muted-foreground">
                           {new Date(block.starts_at).toLocaleDateString("pt-BR")} · {block.block_type}
@@ -854,22 +905,22 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
             <LoadingDashboard />
           ) : (
             <>
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <DashboardWidget title="Total de reservas" value={String(metrics.totalBookings)} description="Histórico completo da empresa" tone="neutral" />
                 <DashboardWidget title="Reservas de hoje" value={String(metrics.todayBookings)} description="Agenda ativa para hoje" tone="positive" />
                 <DashboardWidget title="Faturamento" value={currency(metrics.revenue)} description="Reservas não canceladas" tone="positive" />
                 <DashboardWidget title="Taxa de ocupação" value={`${metrics.occupancy}%`} description="Baseada na capacidade do dia" tone="neutral" />
               </div>
 
-              <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
+              <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)]">
                 <Card id="reservas" className="overflow-hidden">
-                  <CardHeader className="flex-row items-start justify-between gap-4 border-b border-border bg-muted/25">
+                  <CardHeader className="flex flex-col gap-4 border-b border-border bg-muted/25 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <Badge variant="secondary">Reservas</Badge>
                       <CardTitle className="mt-3 text-xl">Próximas reservas</CardTitle>
                       <CardDescription>Crie, edite, exclua e acompanhe a agenda em tempo real.</CardDescription>
                     </div>
-                    <Button type="button" onClick={openCreateBooking} disabled={services.length === 0}>
+                    <Button type="button" className="w-full sm:w-auto" onClick={openCreateBooking} disabled={services.length === 0}>
                       <Plus className="h-4 w-4" />
                       Nova reserva
                     </Button>
@@ -884,7 +935,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
                         <motion.div
                           key={booking.id}
                           layout
-                          className="grid gap-3 rounded-xl border border-border bg-background p-4 sm:grid-cols-[minmax(0,1fr)_auto]"
+                          className="grid min-w-0 gap-3 rounded-xl border border-border bg-background p-4 sm:grid-cols-[minmax(0,1fr)_auto]"
                         >
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
@@ -895,7 +946,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
                               {booking.services?.name ?? "Serviço removido"} · {shortDate(booking.booking_date)} às {booking.booking_time.slice(0, 5)} · {booking.customer_phone}
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 sm:justify-end">
                             <Button type="button" variant="outline" size="icon-sm" onClick={() => openEditBooking(booking)} aria-label="Editar reserva">
                               <Edit3 className="h-4 w-4" />
                             </Button>
@@ -916,7 +967,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
                     <CardDescription>Barras azuis representam reservas; verdes representam faturamento.</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <div className="flex h-64 items-end gap-3 rounded-xl border border-border bg-muted/25 p-4">
+                    <div className="flex h-64 min-w-0 items-end gap-2 overflow-hidden rounded-xl border border-border bg-muted/25 p-3 sm:gap-3 sm:p-4">
                       {chartData.map((row) => (
                         <div key={row.day} className="flex min-w-0 flex-1 flex-col items-center gap-2">
                           <div className="flex h-44 w-full items-end justify-center gap-1">
@@ -931,7 +982,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
                 </Card>
               </div>
 
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
                 <CrudCard id="servicos" title="Serviços" description="Catálogo usado em reservas e faturamento." icon={LineChart} action="Criar serviço" onAction={() => setServiceOpen(true)}>
                   {services.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum serviço criado.</p> : services.slice(0, 5).map((service) => (
                     <ListRow key={service.id} title={service.name} detail={`${service.duration} min · ${currency(Number(service.price))}`} marker={service.color ?? serviceColors[0]} />
@@ -951,7 +1002,7 @@ export function DashboardOverview({ companyName = "AtlasReserve", companySlug }:
                 </CrudCard>
               </div>
 
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <MiniStat icon={CalendarCheck} label="Reservas" value={String(bookings.length)} />
                 <MiniStat icon={CreditCard} label="Receita" value={currency(metrics.revenue)} />
                 <MiniStat icon={Users} label="Clientes" value={String(customers.length)} />
@@ -1195,7 +1246,7 @@ function SimpleCreateDialog({
 function LoadingDashboard() {
   return (
     <div className="grid gap-4">
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
           <Card key={index}>
             <CardContent className="space-y-4 p-5">
@@ -1218,10 +1269,10 @@ function LoadingDashboard() {
 
 function EmptyState({ title, description, action, onAction }: { title: string; description: string; action: string; onAction: () => void }) {
   return (
-    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center">
+    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-5 text-center sm:p-6">
       <div className="font-medium text-foreground">{title}</div>
       <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">{description}</p>
-      <Button type="button" className="mt-4" onClick={onAction}>
+      <Button type="button" className="mt-4 w-full sm:w-auto" onClick={onAction}>
         <Plus className="h-4 w-4" />
         {action}
       </Button>
@@ -1247,14 +1298,14 @@ function CrudCard({
   children: React.ReactNode
 }) {
   return (
-    <Card id={id}>
-      <CardHeader className="flex-row items-start justify-between gap-3">
-        <div>
+    <Card id={id} className="min-w-0">
+      <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <Icon className="h-4 w-4 text-primary" />
           <CardTitle className="mt-3 text-xl">{title}</CardTitle>
           <CardDescription>{description}</CardDescription>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={onAction}>
+        <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" onClick={onAction}>
           <Plus className="h-4 w-4" />
           {action}
         </Button>
@@ -1266,7 +1317,7 @@ function CrudCard({
 
 function ListRow({ title, detail, marker }: { title: string; detail: string; marker?: string }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl bg-muted/50 px-3 py-3">
+    <div className="flex min-w-0 items-center gap-3 rounded-xl bg-muted/50 px-3 py-3">
       <span className="h-2.5 w-2.5 rounded-full bg-primary" style={marker ? { backgroundColor: marker } : undefined} />
       <div className="min-w-0">
         <div className="truncate text-sm font-medium text-foreground">{title}</div>
@@ -1278,8 +1329,8 @@ function ListRow({ title, detail, marker }: { title: string; detail: string; mar
 
 function MiniStat({ icon: Icon, label, value }: { icon: React.ComponentType<{ className?: string }>; label: string; value: string }) {
   return (
-    <Card className="surface-muted">
-      <CardContent className="p-4">
+    <Card className="surface-muted min-w-0">
+      <CardContent className="p-4 sm:p-5 xl:p-4">
         <Icon className="h-4 w-4 text-primary" />
         <div className="mt-4 text-xs text-muted-foreground">{label}</div>
         <div className="mt-1 text-lg font-semibold text-foreground">{value}</div>

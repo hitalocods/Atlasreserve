@@ -451,7 +451,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
           <div className="mx-auto max-w-5xl">
             <Badge variant="secondary">Reserva online</Badge>
             <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="flex items-start gap-4">
+              <div className="flex min-w-0 items-start gap-4">
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
                   {data.company.logo_url ? (
                     <Image src={data.company.logo_url} alt={`Logo de ${data.company.name}`} width={56} height={56} className="h-full w-full object-cover" />
@@ -459,7 +459,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                     <span className="text-lg font-semibold" style={{ color: primaryColor }}>{data.company.name.slice(0, 1)}</span>
                   )}
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
                     {data.company.name}
                   </h1>
@@ -469,9 +469,9 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                 </div>
               </div>
               {data.company.address ? (
-                <div className="flex items-center gap-2 rounded-xl border border-border bg-card/90 px-3 py-2 text-sm text-muted-foreground shadow-soft">
+                <div className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-card/90 px-3 py-2 text-sm text-muted-foreground shadow-soft sm:max-w-xs">
                   <MapPin className="h-4 w-4" style={{ color: primaryColor }} />
-                  {data.company.address}
+                  <span className="truncate">{data.company.address}</span>
                 </div>
               ) : null}
             </div>
@@ -480,32 +480,34 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                 Agenda temporariamente pausada{data.settings.pause_reason ? `: ${data.settings.pause_reason}` : "."}
               </div>
             ) : null}
-            <div className="mt-6 flex gap-2 overflow-x-auto pb-1">
-              {activeSteps.map((step, index) => {
-                const active = index <= progressIndex
+            <div className="-mx-4 mt-6 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+              <div className="flex w-max min-w-full gap-2">
+                {activeSteps.map((step, index) => {
+                  const active = index <= progressIndex
 
-                return (
-                  <div
-                    key={step}
-                    className={cn(
-                      "flex min-w-fit items-center gap-2 rounded-full border px-3 py-2 text-xs font-medium transition-colors",
-                      active ? "text-white shadow-soft" : "border-border bg-card/90 text-muted-foreground"
-                    )}
-                    style={active ? { backgroundColor: primaryColor, borderColor: primaryColor } : undefined}
-                  >
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/20 text-[11px]">{index + 1}</span>
-                    {step}
-                  </div>
-                )
-              })}
+                  return (
+                    <div
+                      key={step}
+                      className={cn(
+                        "flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-medium transition-colors",
+                        active ? "text-white shadow-soft" : "border-border bg-card/90 text-muted-foreground"
+                      )}
+                      style={active ? { backgroundColor: primaryColor, borderColor: primaryColor } : undefined}
+                    >
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/20 text-[11px]">{index + 1}</span>
+                      {step}
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           </div>
         </div>
       </section>
 
       <section className="page-shell py-6 sm:py-8">
-        <form onSubmit={handleSubmit} className="mx-auto grid max-w-5xl gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <div className="space-y-5">
+        <form onSubmit={handleSubmit} className="mx-auto grid max-w-5xl min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="min-w-0 space-y-5">
             <StepCard
               step={arenaMode ? "1. Quadra" : "1. Serviço"}
               title={arenaMode ? "Escolha sua quadra" : "Escolha o que deseja reservar"}
@@ -514,7 +516,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
               {data.services.length === 0 ? (
                 <EmptyState title={arenaMode ? "Nenhuma quadra disponível" : "Nenhum serviço disponível"} description={arenaMode ? "Esta empresa ainda não publicou quadras para reserva online." : "Esta empresa ainda não publicou serviços para reserva online."} color={primaryColor} />
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                   {data.services.map((service) => {
                     const active = service.id === selectedServiceId
 
@@ -538,14 +540,14 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                           </div>
                           {active ? <CheckCircle2 className="h-5 w-5" style={{ color: primaryColor }} /> : null}
                         </div>
-                        <div className="mt-4 font-medium text-foreground">{service.name}</div>
+                        <div className="mt-4 break-words font-medium text-foreground">{service.name}</div>
                         {arenaMode ? (
                           <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
                             <span>{service.resource_type ?? "Quadra disponível"}</span>
                             {service.capacity ? <span>Até {service.capacity} pessoas</span> : null}
                           </div>
                         ) : null}
-                        <div className="mt-3 flex items-center justify-between text-sm">
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
                           <span className="text-muted-foreground">{service.duration} min</span>
                           <span className="font-medium text-foreground">{currency(Number(service.price))}</span>
                         </div>
@@ -562,7 +564,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
               {data.staff.length === 0 ? (
                 <EmptyState title="Nenhum profissional disponível" description="A empresa ainda não cadastrou profissionais para reservas públicas." color={primaryColor} />
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                   {data.staff.map((member) => {
                     const active = member.id === selectedStaffId
                     const availability = member.bookings_today >= 8 ? "Agenda concorrida" : "Disponível hoje"
@@ -577,7 +579,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                           scrollToStep(dateStepRef)
                         }}
                       >
-                        <div className="flex gap-4">
+                        <div className="flex min-w-0 gap-4">
                           <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-muted">
                             {member.avatar_url ? (
                               // eslint-disable-next-line @next/next/no-img-element
@@ -590,7 +592,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-2">
-                              <div>
+                              <div className="min-w-0">
                                 <div className="truncate font-medium text-foreground">{member.name}</div>
                                 <div className="mt-1 text-sm text-muted-foreground">{member.specialty ?? member.role}</div>
                               </div>
@@ -667,7 +669,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
                           scrollToStep(customerStepRef)
                         }}
                         className={cn(
-                          "rounded-xl border px-3 py-3 text-sm font-medium transition-all",
+                          "min-h-11 rounded-xl border px-2 py-3 text-sm font-medium transition-all sm:px-3",
                           !available && "cursor-not-allowed border-border bg-muted/60 text-muted-foreground/50",
                           available && !active && "border-border bg-background text-foreground hover:-translate-y-0.5 hover:bg-muted",
                           active && "text-white shadow-soft"
@@ -712,7 +714,7 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
             </section>
           </div>
 
-          <aside className="sticky bottom-3 z-20 lg:top-6 lg:bottom-auto lg:self-start">
+          <aside className="min-w-0 lg:sticky lg:top-6 lg:self-start">
             <Card className="overflow-hidden border-border shadow-premium">
               <CardHeader className="border-b border-border" style={{ backgroundColor: secondaryColor }}>
                 <Badge className="w-fit border-0 text-white" style={{ backgroundColor: primaryColor }}>Resumo</Badge>
@@ -762,16 +764,16 @@ export function PublicBookingPage({ slug, initialData }: PublicBookingPageProps)
 
 function StepCard({ step, title, description, aside, children }: { step: string; title: string; description: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <Card>
-      <CardHeader className="flex-row items-start justify-between gap-4">
-        <div>
+    <Card className="min-w-0">
+      <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <Badge variant="secondary">{step}</Badge>
           <CardTitle className="mt-2 text-xl">{title}</CardTitle>
           <CardDescription>{description}</CardDescription>
         </div>
-        {aside}
+        {aside ? <div className="shrink-0">{aside}</div> : null}
       </CardHeader>
-      <CardContent>{children}</CardContent>
+      <CardContent className="min-w-0">{children}</CardContent>
     </Card>
   )
 }
@@ -782,7 +784,7 @@ function SelectableCard({ active, color, onClick, children }: { active: boolean;
       type="button"
       whileHover={{ y: -2 }}
       onClick={onClick}
-      className={cn("rounded-2xl border bg-background p-4 text-left transition-shadow hover:shadow-soft", active && "shadow-soft")}
+      className={cn("min-w-0 rounded-2xl border bg-background p-4 text-left transition-shadow hover:shadow-soft", active && "shadow-soft")}
       style={active ? { borderColor: color, backgroundColor: `${color}0D` } : undefined}
     >
       {children}
@@ -792,16 +794,16 @@ function SelectableCard({ active, color, onClick, children }: { active: boolean;
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-border/70 pb-3 last:border-0">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <span className="text-right text-sm font-medium text-foreground">{value}</span>
+    <div className="flex min-w-0 items-start justify-between gap-4 border-b border-border/70 pb-3 last:border-0">
+      <span className="shrink-0 text-sm text-muted-foreground">{label}</span>
+      <span className="min-w-0 break-words text-right text-sm font-medium text-foreground">{value}</span>
     </div>
   )
 }
 
 function EmptyState({ title, description, color }: { title: string; description: string; color: string }) {
   return (
-    <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-6 text-center">
+    <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-5 text-center sm:p-6">
       <CalendarDays className="mx-auto h-6 w-6" style={{ color }} />
       <div className="mt-3 font-medium text-foreground">{title}</div>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
@@ -813,7 +815,7 @@ function TimeSkeleton() {
   return (
     <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
       {Array.from({ length: 12 }).map((_, index) => (
-        <div key={index} className="h-11 animate-pulse rounded-xl bg-muted" />
+        <div key={index} className="h-11 min-w-0 animate-pulse rounded-xl bg-muted" />
       ))}
     </div>
   )
